@@ -1,0 +1,15 @@
+flowchart TD
+  U[Клиент] -->|POST /jobs| A[Сервис A: API + координатор саги]
+  A -->|T1: одна транзакция| DBA[(БД A: jobs + outbox + processed_events)]
+  DBA -->|poll: unpublished| RA[Relay A]
+  RA -->|publish с confirm| Q1[[RabbitMQ: tasks]]
+  Q1 -->|ProcessJob / CancelJob| B[Сервис B: worker]
+  B -->|T2 и T3: локальные транзакции| DBB[(БД B: worker_jobs + worker_results + outbox + processed_events)]
+  DBB -->|poll: unpublished| RB[Relay B]
+  RB -->|publish с confirm| Q2[[RabbitMQ: results]]
+  Q2 -->|JobStarted / JobCompleted / JobFailed| A
+  A -->|T4: обновление jobs и processed_events в одной транзакции| DBA
+  A -->|GET /jobs/id| U
+  A -.->|при ошибке: CancelJob| Q1
+  B -.->|компенсации C2 / C3| DBB
+  A -.->|компенсация C1 / C4| DBA
